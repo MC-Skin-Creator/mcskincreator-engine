@@ -26,6 +26,22 @@ Project project = new Project(false, List.of(
 int[] texture = engine.texture(project);          // RGBA, 64 * 64 * 4
 ```
 
+### Drawing a skin at random
+
+`RandomSkins` is what the "Random" button of the site and of the mod runs. It is
+given the characters and the outfits of the catalogue, takes them apart into faces
+and sets of clothes, and crosses them:
+
+```java
+RandomSkins skins = new RandomSkins(mySource, characters, outfits);   // measures them all, once
+
+List<PresetLayer> drawn = skins.draw(new Random(), RandomSkins.CLASSIC);
+```
+
+It knows an item by its pixels alone - its colour, its grain, what it covers -, so
+there is no list to keep as the catalogue grows. The same seed over the same
+catalogue draws the same skin on both sides, for one version of the library.
+
 ## What it does not do
 
 This is the half of the problem that has no I/O in it. The library **never**:
@@ -65,7 +81,7 @@ The artifact is `fr.clixmods.mcsc:mcsc-engine`; the repository is called
 <dependency>
   <groupId>fr.clixmods.mcsc</groupId>
   <artifactId>mcsc-engine</artifactId>
-  <version>0.1.0</version>
+  <version>0.2.0</version>
 </dependency>
 ```
 
@@ -73,8 +89,8 @@ The artifact is `fr.clixmods.mcsc:mcsc-engine`; the repository is called
 
 ```gradle
 dependencies {
-    implementation 'fr.clixmods.mcsc:mcsc-engine:0.1.0'
-    include        'fr.clixmods.mcsc:mcsc-engine:0.1.0'
+    implementation 'fr.clixmods.mcsc:mcsc-engine:0.2.0'
+    include        'fr.clixmods.mcsc:mcsc-engine:0.2.0'
 }
 ```
 
