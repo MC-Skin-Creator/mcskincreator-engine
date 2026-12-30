@@ -51,6 +51,27 @@ Elle a des conséquences qui vont contre les réflexes ordinaires :
   catalogue — 1 848 tampons, 366 empreintes, chaque emplacement de chaque
   planche. Voir « Les vecteurs figés » plus bas.
 
+## Le tirage au hasard (`random/`)
+
+`RandomSkins` est le bouton « Aléatoire » du site et du mod. Il est ici pour la même
+raison que le moteur : le mod en portait une copie faite à la main, restée à l'ancien
+tirage quand le site a changé le sien. Ce qu'il faut savoir avant d'y toucher :
+
+- **il n'est pas tenu par la parité**, n'ayant pas d'équivalent dans `js/` : il se change
+  ici, et nulle part ailleurs. Mais tout changement — un seuil, l'ordre des questions
+  posées au hasard — déplace chaque graine, donc monte la **mineure** ;
+- **ses seuils ont été réglés à l'œil, sur le vrai catalogue**, qui n'est pas ici. Les
+  tests de ce dépôt tournent sur une garde-robe inventée (`Closet`) et ne disent que ce que
+  chaque tirage promet ; que le résultat soit portable se juge dans `MCSkinCreator`
+  (`RandomProjectServiceTest`, et des planches de tirages à regarder) ;
+- **il ne connaît ni le JSON du catalogue, ni ses crédits.** L'appelant lui donne des
+  `Ensemble`, et dit lui-même lesquels sont des créatures : la clé d'un crédit est une donnée
+  du catalogue ;
+- **construire un `RandomSkins` lit tout le catalogue** (0,2 à 0,5 s avec les pixels en
+  mémoire, jusqu'à 2 s avec un PNG à décoder par élément) : jamais sur le fil du jeu. Un
+  tirage, lui, prend 2 ms. `MCSkinCreator` lui donne une source qui ne garde pas les
+  pixels lus.
+
 ## Ce que la bibliothèque n'a pas le droit de contenir
 
 L'arbre des dépendances de production est **vide**, et ce n'est pas une
