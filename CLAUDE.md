@@ -136,8 +136,9 @@ Deux points qui ne se devinent pas :
 
 Deux branches longues, comme le dépôt jumeau :
 
-- **`main`** — les versions publiées. Un tag `v*` y déclenche la publication de
-  l'artefact. On n'y travaille jamais directement ;
+- **`main`** — les versions publiées. **Y fusionner, c'est publier** : le numéro, le
+  tag et le paquet suivent tout seuls (voir « Versionnage »). On n'y travaille jamais
+  directement ;
 - **`develop`** — la branche d'intégration, base de tout nouveau travail.
 
 **Ne jamais committer directement sur `main` ni sur `develop`.** Chaque tâche
@@ -157,7 +158,8 @@ git push origin --delete feature/short-name
 
 `-d` et jamais `-D` : il refuse ce qui n'est pas fusionné, et c'est le garde-fou
 voulu. `develop` n'est fusionnée dans `main` que sur demande explicite — c'est
-une publication. Et **ne jamais pousser sans que ça ait été demandé**, la
+une publication —, par une PR en **commit de fusion**, jamais en *squash* : ce sont
+les commits qui donnent le numéro, et un *squash* n'en laisse que le titre de la PR. Et **ne jamais pousser sans que ça ait été demandé**, la
 suppression d'une branche fusionnée étant la seule exception.
 
 **En session cloud** : la branche automatique (`claude/…`) se renomme en
@@ -173,7 +175,7 @@ suppression d'une branche fusionnée étant la seule exception.
 <corps : pourquoi, pas quoi ; 5 lignes maximum>
 ```
 
-Types : `feat`, `fix`, `docs`, `test`, `build`, `ci`, `refactor`, `chore`. Une
+Types : `feat`, `fix`, `perf`, `docs`, `test`, `build`, `ci`, `refactor`, `chore`. Une
 rupture d'API se marque `!` après le type (`feat!:`) — et monte la majeure.
 
 Deux interdits, sans exception :
@@ -198,6 +200,41 @@ consommateurs pincent la version, toujours.
 
 On est en `0.x` tant que `MCSkinCreator#59` n'a pas consommé cette API pour de
 vrai : c'est lui qui l'éprouve. **1.0.0 quand il est vert.**
+
+### Le numéro vient des commits
+
+Personne ne choisit de numéro ni ne pousse de tag. `.github/scripts/next-version.sh` le
+déduit des commits depuis le dernier tag, comme dans le mod — le lancer dit ce que
+publierait la prochaine fusion :
+
+| Commits depuis le dernier tag | Résultat |
+|---|---|
+| `!` après le type, ou un pied `BREAKING CHANGE:` | mineure en `0.x`, majeure ensuite |
+| `feat:` | mineure |
+| `fix:`, `perf:` | corrective |
+| seulement `docs`, `test`, `build`, `ci`, `refactor`, `chore` | **aucune publication** |
+
+**Le type du commit décide donc de ce que reçoivent le site et le mod.** Une correction
+qui change les octets d'un skin ou le tirage d'une graine est un changement de
+comportement : elle s'écrit `feat:`, pas `fix:`.
+
+### Ce que fait la publication
+
+`.github/workflows/release.yml` part à chaque envoi sur `main`, sauf s'il ne touche que des
+`.md` ou la licence : le numéro, la vérification entière, puis le numéro écrit dans le pom et
+le README de `main` avec le tag `vX.Y.Z`, le paquet sur GitHub Packages, et la release
+GitHub. Ce qu'il faut savoir :
+
+- **la PR vers `main` annonce le numéro** qu'elle publiera (« Version this merge
+  releases ») : c'est le moment de le contester, une version publiée ne bougeant plus ;
+- **`1.0.0` ne se calcule jamais**, et un `build:` qui doit atteindre les consommateurs
+  (le passage à Java 17 en était un) ne donne pas de numéro : les deux se publient à la main,
+  par « Run workflow » sur `main`, en donnant la version ;
+- **un job par étape** : celui qui échoue se relance seul (« Re-run failed jobs »), sur le
+  même tag. Si `main` a bougé pendant la publication, le tag est refusé et rien n'est
+  publié : la fusion suivante emporte le tout ;
+- **le pom de `develop` garde le numéro d'avant**, puisque c'est `main` qui reçoit le commit
+  `chore: release` : sans effet, le numéro est réécrit à chaque publication.
 
 ## Où vit le catalogue, et pourquoi pas ici
 
