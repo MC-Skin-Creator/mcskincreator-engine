@@ -1,0 +1,159 @@
+# MC Skin Creator - Copyright (C) 2026 clixmods - All rights reserved (see LICENSE)
+#
+# Release of the library.
+#
+# Merging into main is what releases, as in the mod: nobody picks a number nor
+# pushes a tag. The number comes from the commits since the last tag
+# (next-version.sh); when none of them earns one, nothing happens.
+#
+#   version  -> the number, or nothing to do
+#   verify   -> verification.yml, on what is about to be published
+#   tag      -> the number written on main, and the tag vX.Y.Z
+#   publish  -> the tag, deployed to GitHub Packages
+#   release  -> the GitHub release, with the list of what changed
+#
+# Versions are pinned by consumers and there is no SNAPSHOT: the mod is installed on
+# players' machines and has to be able to sit on one version for months, so a
+# published version never moves. Hence one job per step: the one that failed is run
+# again alone ("Re-run failed jobs"), on the same tag.
+#
+# By hand, from main, for the numbers no commit decides: 1.0.0, or a build change
+# that has to reach the consumers.
+
+name: Release
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['**.md', 'LICENSE']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Exact version to release, e.g. 1.0.0. Empty: worked out from the commits.'
+        required: false
+        type: string
+
+# Two merges in a row must not work out the same number. Nothing is cancelled: a
+# release may be between its tag and its publication.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    name: Version
+    # started by hand from another branch, it releases nothing
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      previous: ${{ steps.version.outputs.previous }}
+    steps:
+      # the whole history and the tags, which the number is worked out from
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - id: version
+        env:
+          MANUAL_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          version=${MANUAL_VERSION:-$(.github/scripts/next-version.sh)}
+
+          if [ -z "$version" ]; then
+            echo 'No commit since the last tag earns a version: nothing to publish.' | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          if ! [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::'${version}' is not a version: X.Y.Z, without a v"
+            exit 1
+          fi
+          if git rev-parse -q --verify "refs/tags/v${version}" >/dev/null; then
+            echo "::error::v${version} already exists, and a published version never moves"
+            exit 1
+          fi
+
+          echo "Releasing ${version}." | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+          echo "previous=$(git describe --tags --abbrev=0 --match 'v*')" >> "$GITHUB_OUTPUT"
+
+  verify:
+    name: Verification
+    needs: version
+    if: needs.version.outputs.version != ''
+    uses: ./.github/workflows/verification.yml
+
+  tag:
+    name: Tag
+    needs: [version, verify]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: The version is written on main and tagged
+        # Both or neither: if main has moved meanwhile the push is refused, and the
+        # release that merge started takes these commits too. A push made with this
+        # token starts no workflow, so this cannot loop.
+        run: |
+          set -euo pipefail
+          .github/scripts/set-version.sh "$VERSION"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add pom.xml README.md
+          git diff --cached --quiet || git commit -q -m "chore: release v${VERSION}"
+          git tag "v${VERSION}"
+          git push --atomic origin HEAD:refs/heads/main "refs/tags/v${VERSION}"
+
+  publish:
+    name: GitHub Packages
+    needs: [version, tag]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: v${{ needs.version.outputs.version }}
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+          # writes the settings.xml the deploy needs; the id matches
+          # distributionManagement in pom.xml
+          server-id: github
+          server-username: MAVEN_USERNAME
+          server-password: MAVEN_TOKEN
+
+      - name: Deployed
+        run: ./mvnw -B -DskipTests deploy
+        env:
+          MAVEN_USERNAME: ${{ github.actor }}
+          MAVEN_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  release:
+    name: GitHub release
+    # after the package: a release announces a version that can be fetched
+    needs: [version, publish]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - run: |
+          gh release create "v${VERSION}" --verify-tag --latest \
+            --title "v${VERSION}" --generate-notes --notes-start-tag "$PREVIOUS"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.version.outputs.version }}
+          PREVIOUS: ${{ needs.version.outputs.previous }}

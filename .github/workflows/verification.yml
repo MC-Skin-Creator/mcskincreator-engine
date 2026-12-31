@@ -9,10 +9,11 @@
 # production code, and that every source carries its copyright header.
 #
 #   push on main or develop -> verification
-#   pull request            -> verification
+#   pull request            -> verification, and into main, the version it releases
 #   manual dispatch         -> verification
+#   release.yml             -> verification of what is about to be published
 #
-# Publishing is a separate workflow, triggered by a tag: see publication.yml.
+# Publishing is a separate workflow, started by a merge into main: see release.yml.
 
 name: Verification
 
@@ -22,9 +23,12 @@ on:
   pull_request:
     branches: [main, develop]
   workflow_dispatch:
+  workflow_call:
 
 concurrency:
-  group: verification-${{ github.ref }}
+  # github.workflow is the caller's name in a release, which must not queue behind
+  # the push on main that started it, nor be cancelled by the next one
+  group: verification-${{ github.workflow }}-${{ github.ref }}
   # on main a run is not interrupted: it may be the one a release was cut from
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
@@ -85,3 +89,44 @@ jobs:
             fi
           done
           exit $missing
+
+  # ------------------------------------------------------------------
+  # The scripts a release is cut with: they run for real on main only,
+  # where a mistake is published.
+  # ------------------------------------------------------------------
+  scripts:
+    name: Release scripts
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: The version is worked out and written as promised
+        run: node --test .github/scripts/*.test.js
+
+  # ------------------------------------------------------------------
+  # Merging into main publishes, and a published version never moves:
+  # the pull request says which one before anybody merges.
+  # ------------------------------------------------------------------
+  next-version:
+    name: Version this merge releases
+    if: github.event_name == 'pull_request' && github.base_ref == 'main'
+    runs-on: ubuntu-latest
+    steps:
+      # the merge itself, with the tags and the commits since the last one
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - run: |
+          version=$(.github/scripts/next-version.sh)
+          if [ -n "$version" ]; then
+            said="Merging this publishes mcsc-engine ${version}."
+          else
+            said='Merging this publishes nothing: no commit earns a version.'
+          fi
+          echo "::notice::${said}"
+          echo "${said}" >> "$GITHUB_STEP_SUMMARY"
